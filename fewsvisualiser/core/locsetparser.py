@@ -32,9 +32,17 @@ class Locset_parser:
 
     @staticmethod
     def parse_locationsets(config_root, db, logger):
-        locset_path = config_root / "RegionConfigFiles" / "LocationSets.xml"
-        logger.debug(f"Parsing {locset_path}")
-        lsid_root = ET.parse(locset_path).getroot()
+        region_config_path = config_root / "RegionConfigFiles" 
+        locset_paths = region_config_path.glob("**/LocationSets*.xml")
+        logger.debug(f"Found {len(list(locset_paths))} LocationSets files in {region_config_path}")
+        for locset_path in locset_paths:
+            logger.debug(f"Parsing {locset_path}")
+            lsid_root = ET.parse(locset_path).getroot()
+            Locset_parser.parse_locations_root(lsid_root, db, logger)
+
+    @staticmethod
+    def parse_locations_root(lsid_root, db, logger):
+
         for ls in lsid_root.findall('fews:locationSet', ns):
             locset = {'id': "", 'name': "", 'source': ""}
             [locset.update({key: value}) for key, value in ls.attrib.items()]

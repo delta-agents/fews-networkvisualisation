@@ -46,7 +46,8 @@ def analyse_config(croot, dbpath):
     # parsing ModuleInstanceSets
     ModuleInstanceSetsParser.parse_moduleinstancesets_file(db, config_root, logger)
     # parsing filter files
-    Endpoint_parsers.parse_endpoint(db, config_root / "RegionConfigFiles", 'filters', logger)
+    for filter_file in (config_root/ "RegionConfigFiles").glob("**/filters*.xml"):
+        Endpoint_parsers.parse_endpoint(db, filter_file.parent, 'filters', logger)
     # parsing displayGroups files
     Endpoint_parsers.parse_endpoint(db, config_root / "SystemConfigFiles", 'displayGroups', logger)
     # parsing gridDisplay files

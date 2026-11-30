@@ -25,20 +25,23 @@ class TimeseriesSetParser:
     @staticmethod
     def parse_timestep_id_file(tsid_path, logger):
         logger.debug(f"Parsing {tsid_path}")
-        tsid_root = ET.parse(tsid_path).getroot()
-        for ts in tsid_root.findall('fews:timeStep', ns):
-            timestep = {'multiplier': "", 'unit': "", 'timeZone': ""}
-            [timestep.update({key: value}) for key, value in ts.attrib.items()]
-            timestepstring = "{}{}{}".format(timestep['multiplier'], timestep['unit'], timestep['timeZone'])
-            if 'monthDays' in timestep.keys():
-                timestepstring = "{}{}".format(timestepstring, timestep['monthDays'])
-            tsid_map[timestep['id']] = timestepstring
-        
-        for ymw_ts in ("yearlyTimeStep", "monthlyTimeStep", "weeklyTimeStep"):
-            for ts in tsid_root.findall(f"fews:{ymw_ts}", ns):
-                ts_id = ts.get('id')
-                timestepstring = "{}_{}".format(ymw_ts, ts_id)
-                tsid_map[ts_id] = timestepstring
+        try:
+            tsid_root = ET.parse(tsid_path).getroot()
+            for ts in tsid_root.findall('fews:timeStep', ns):
+                timestep = {'multiplier': "", 'unit': "", 'timeZone': ""}
+                [timestep.update({key: value}) for key, value in ts.attrib.items()]
+                timestepstring = "{}{}{}".format(timestep['multiplier'], timestep['unit'], timestep['timeZone'])
+                if 'monthDays' in timestep.keys():
+                    timestepstring = "{}{}".format(timestepstring, timestep['monthDays'])
+                tsid_map[timestep['id']] = timestepstring
+            
+            for ymw_ts in ("yearlyTimeStep", "monthlyTimeStep", "weeklyTimeStep"):
+                for ts in tsid_root.findall(f"fews:{ymw_ts}", ns):
+                    ts_id = ts.get('id')
+                    timestepstring = "{}_{}".format(ymw_ts, ts_id)
+                    tsid_map[ts_id] = timestepstring
+        except FileNotFoundError:
+            logger.warning(f"TimeSteps.xml not found in {tsid_path.parent}, skipping timestep parsing")
 
     @staticmethod
     def parse_tss(root_tss, props, mic_id = ""):
@@ -122,8 +125,19 @@ class ModuleInstanceDescriptorParser:
     def parse_moduleinstances_file(db, config_root, logger):
         mid_path = config_root / "RegionConfigFiles/ModuleInstanceDescriptors.xml" 
         logger.debug(f"Parsing {mid_path}")
-        mid_root = ET.parse(mid_path).getroot()
+        try: 
+            mid_root = ET.parse(mid_path).getroot()
+            ModuleInstanceDescriptorParser.parse_moduleinstances(db, mid_root, config_root, logger)
 
+        except FileNotFoundError:
+            logger.debug(f"ModuleInstanceDescriptors.xml not found in {mid_path.parent}, checking subdirectories for ModuleInstanceDescriptors*.xml files")
+            for mid_filepath in config_root.glob("**/ModuleInstanceDescriptors*.xml"):
+                logger.debug(f"Parsing {mid_filepath}")
+                mid_root = ET.parse(mid_filepath).getroot()
+                ModuleInstanceDescriptorParser.parse_moduleinstances(db, mid_root,config_root, logger)
+
+    @staticmethod
+    def parse_moduleinstances(db, mid_root, config_root, logger):
         mid_csv = mid_root.find('fews:moduleInstanceDescriptorsCsvFile', ns)
         if mid_csv is None:
             for mid in mid_root.findall('fews:moduleInstanceDescriptor', ns):
@@ -141,15 +155,26 @@ class ModuleInstanceDescriptorParser:
             id_column_str = mid_csv.find('fews:id', ns).text
             id_column = re.search(r"%(.+?)%", id_column_str).group(1)
 
-            csv_path = config_root / "MapLayerFiles" / moduleInstanceDescriptorsCsvFile
+            maplayerfiles_path = config_root / "MapLayerFiles"
+            csv_path = maplayerfiles_path / moduleInstanceDescriptorsCsvFile
             if csv_path.suffix != '.csv':
                 csv_path = config_root / "MapLayerFiles" / (moduleInstanceDescriptorsCsvFile + '.csv')
+            try: 
+                with open(csv_path, 'r') as fin:
+                    dr = csv.DictReader(fin)
+                    for i in dr:
+                        db.mid_insert(i[id_column], i[id_column], logger)
+                        logger.debug("parse_moduleinstances_file: adding moduleInstanceDescriptor {i[id_column]}")
+            except FileNotFoundError:
+                logger.warning(f"ModuleInstanceDescriptors CSV file {csv_path} not found, checking subdirectories for {moduleInstanceDescriptorsCsvFile}*.csv files")
+                for csv_filepath in maplayerfiles_path.glob(f"**/{moduleInstanceDescriptorsCsvFile}*.csv"):
+                    logger.debug(f"Parsing {csv_filepath}")
+                    with open(csv_filepath, 'r') as fin:
+                        dr = csv.DictReader(fin)
+                        for i in dr:
+                            db.mid_insert(i[id_column], i[id_column], logger)
+                            logger.debug("parse_moduleinstances_file: adding moduleInstanceDescriptor {i[id_column]}")
 
-            with open(csv_path, 'r') as fin:
-                dr = csv.DictReader(fin)
-                for i in dr:
-                    db.mid_insert(i[id_column], i[id_column], logger)
-                    logger.debug("parse_moduleinstances_file: adding moduleInstanceDescriptor {i[id_column]}")
 
 class ModuleInstanceSetsParser:
     def parse_moduleinstancesets_file(db, config_root, logger):
@@ -172,8 +197,20 @@ class ModuleInstanceSetsParser:
 class Workflows_parser:
     @staticmethod
     def parse_workflow_descriptors(config_root, db, logger):
-        root = ET.parse(config_root/"RegionConfigFiles/WorkflowDescriptors.xml").getroot()
+        try:
+            root = ET.parse(config_root/"RegionConfigFiles/WorkflowDescriptors.xml").getroot()
+            Workflows_parser.parse_workflowfiles(root, db, logger)
+            
+        except FileNotFoundError:
+            logger.info(f"WorkflowDescriptors.xml not found in {config_root}/RegionConfigFiles, checking subdirectories for WorkflowDescriptors*.xml files")
+            for cf_filepath in config_root.glob("**/WorkflowDescriptors*.xml"):
+                logger.info(f"Parsing {cf_filepath}")
+                root = ET.parse(cf_filepath).getroot()
+                Workflows_parser.parse_workflowfiles(root, db, logger)
 
+
+    @staticmethod
+    def parse_workflowfiles(root, db, logger):
         for wfd in root.findall('fews:workflowDescriptor', ns):
             wf_id = wfd.attrib["id"]
             try:
@@ -220,9 +257,27 @@ class Workflows_parser:
         if wf_root.find('fews:properties', ns):
             properties_changed = True
 
-        # TODO: not supported yet: <sequence>, <parallel>, <completed>
         # loop over activities: start recursion
-        for activity in wf_root.findall('fews:activity', ns):
+        Workflows_parser.walk_over_activities(db, config_root, wf_root, pcsid, pwfid, pwffn, ppsid, wf_ps, properties_changed, logger)
+
+    @staticmethod
+    def walk_over_activities(db, config_root, wf_root, pcsid, pwfid, pwffn, ppsid, wf_ps, properties_changed, logger):
+        for element in wf_root:
+            tag = element.tag.split('}')[-1]
+            if tag in ('sequence', 'parallel','completed','deleteTemporary'): 
+                # read sequence/parallel properties and add/overwrite wf_ps
+                container_ps = Workflows_parser.get_props(element, wf_ps)
+                if element.find('fews:properties', ns):
+                    properties_changed = True
+                properties_changed = Workflows_parser.walk_over_activities(db, config_root, element, pcsid, pwfid, pwffn, ppsid, container_ps, properties_changed, logger)
+                continue
+            elif tag != 'activity':
+                # <properties>, <completed>, <deleteTemporary>, ... do not call a module
+                logger.debug(f"Skipping <{tag}> in {pwffn}")
+                continue
+
+            # everything left must be an activity
+            activity = element
             predefinedActivity = Helpers.find_element(activity, 'fews:predefinedActivity', ns)
             new_wfid = Helpers.find_element(activity, 'fews:workflowId', ns)
 
@@ -245,36 +300,44 @@ class Workflows_parser:
                 new_cs = db.add_call_stack(new_wfid, cs_desc, new_wffn, pcsid, new_psid)
                 Workflows_parser.recurse_into_tasks(db, config_root, (new_cs, new_wfid, new_wffn, new_psid), logger)
             else:
-                # we reached the call to the module file
-                moduleInstanceId = Helpers.find_element(activity, 'fews:moduleInstanceId', ns)
-                moduleConfigFileName = Helpers.find_element(activity, 'fews:moduleConfigFileName', ns)
-                mic_desc = Helpers.find_element(activity, 'fews:description', ns)
+                properties_changed = Workflows_parser.add_task(db, activity, pcsid, pwffn, ppsid, wf_ps, properties_changed, logger)
+        return properties_changed
+    
+    @staticmethod
+    def add_task(db, activity, pcsid, pwffn, ppsid, wf_ps, properties_changed, logger):
+        # we reached the call to the module file
+        moduleInstanceId = Helpers.find_element(activity, 'fews:moduleInstanceId', ns)
+        moduleConfigFileName = Helpers.find_element(activity, 'fews:moduleConfigFileName', ns)
+        mic_desc = Helpers.find_element(activity, 'fews:description', ns)
 
-                # read wf properties and add/overwrite pps
-                new_ps = Workflows_parser.get_props(activity, wf_ps)
-                if activity.find('fews:properties', ns) or moduleConfigFileName:
-                    properties_changed = True
+        # read wf properties and add/overwrite pps
+        new_ps = Workflows_parser.get_props(activity, wf_ps)
+        if activity.find('fews:properties', ns) or moduleConfigFileName:
+            properties_changed = True
 
-                if moduleConfigFileName:
-                    new_ps.update({'MODULE_INSTANCE_ID': Helpers.solve_props(moduleInstanceId, new_ps)})
-                else:
-                    moduleConfigFileName = moduleInstanceId
+        if moduleConfigFileName:
+            new_ps.update({'MODULE_INSTANCE_ID': Helpers.solve_props(moduleInstanceId, new_ps)})
+        else:
+            moduleConfigFileName = moduleInstanceId
 
-                # in case the wf has properties: define a new properties set
-                new_psid = db.insert_props_set(new_ps, logger) if properties_changed else ppsid
+        # in case the wf has properties: define a new properties set
+        new_psid = db.insert_props_set(new_ps, logger) if properties_changed else ppsid
 
-                # add call stack and current properties set to the database
-                logger.debug ("{} called by {} with properties id {}-> {}".format(moduleConfigFileName, pwffn, new_psid, new_ps))
-                db.add_modins_calls(moduleConfigFileName, pcsid, new_psid, mic_desc)
-                new_ps = None
+        # add call stack and current properties set to the database
+        logger.debug (f"{moduleConfigFileName} called by {pwffn} with properties id {new_psid}->{new_ps}")
+        db.add_modins_calls(moduleConfigFileName, pcsid, new_psid, mic_desc)
+        new_ps = None
+        return properties_changed
 
     @staticmethod
     def get_props(root, props):
         new_props = copy.deepcopy(props)
-        try:
-            [new_props.update({prop.attrib["key"]: prop.attrib["value"]}) for prop in root.find('fews:properties', ns)]
-        except Exception as e:
-            pass
+        props_elem = root.find('fews:properties', ns)
+        if props_elem is not None:
+            for prop in props_elem:
+                # skip <description> and attribute-based properties (locationAttribute, ...) that have no static value
+                if 'key' in prop.attrib and 'value' in prop.attrib:
+                    new_props[prop.attrib["key"]] = prop.attrib["value"]
         return new_props
 
     @staticmethod
@@ -380,11 +443,18 @@ class Modins_parser:
                     if f'${prop}$' in modins_fn:
                         modins_pre = modins_fn
                         modins_fn = modins_fn.replace(f'${prop}$', props[prop])
-                        logger.warning(f"Replacing property {prop} in modins_fn: {modins_pre} -> {modins_fn}")
+                        logger.debug(f"Replacing property {prop} in modins_fn: {modins_pre} -> {modins_fn}")
 
             mi_file_path = Modins_parser.get_path_of_modinsfile(config_root, modins_fn)
+            if mi_file_path is None:
+                raise FileNotFoundError(f"Module config file '{modins_fn}.xml' not found in ModuleConfigFiles (modins call {mic_id}, props {props})")
             config_file = (mi_file_path.as_posix()).replace(config_root.as_posix(), "")
             mi_root = ET.parse(mi_file_path).getroot()
+
+            # Defaults for modules without transformations (general adapter, import, export, ...).
+            # Transformation modules overwrite these per transformation.
+            trafo_id = modins_fn
+            trafo_description = mi_root.tag.split('}')[-1]
 
             if mi_root.tag == r'{http://www.wldelft.nl/fews}transformationModule':
                 # collect variables
