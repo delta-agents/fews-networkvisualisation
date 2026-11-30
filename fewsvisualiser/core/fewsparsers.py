@@ -31,14 +31,14 @@ class TimeseriesSetParser:
                 timestep = {'multiplier': "", 'unit': "", 'timeZone': ""}
                 [timestep.update({key: value}) for key, value in ts.attrib.items()]
                 timestepstring = "{}{}{}".format(timestep['multiplier'], timestep['unit'], timestep['timeZone'])
-                if 'monthDays' in timestep.keys():
+                if 'monthDays' in timestep:
                     timestepstring = "{}{}".format(timestepstring, timestep['monthDays'])
                 tsid_map[timestep['id']] = timestepstring
             
             for ymw_ts in ("yearlyTimeStep", "monthlyTimeStep", "weeklyTimeStep"):
                 for ts in tsid_root.findall(f"fews:{ymw_ts}", ns):
                     ts_id = ts.get('id')
-                    timestepstring = "{}_{}".format(ymw_ts, ts_id)
+                    timestepstring = f"{ymw_ts}_{ts_id}"
                     tsid_map[ts_id] = timestepstring
         except FileNotFoundError:
             logger.warning(f"TimeSteps.xml not found in {tsid_path.parent}, skipping timestep parsing")
@@ -180,7 +180,7 @@ class ModuleInstanceSetsParser:
     def parse_moduleinstancesets_file(db, config_root, logger):
         misets_path = config_root / "RegionConfigFiles/ModuleInstanceSets.xml"
         if misets_path.exists():
-            logger.debug(f"Parsing ModuleInstanceSets")
+            logger.debug("Parsing ModuleInstanceSets")
             misets_root = ET.parse(misets_path).getroot()
             for mis in misets_root.findall('fews:moduleInstanceSet', ns):
                 mis_id = mis.attrib["id"]
@@ -191,7 +191,7 @@ class ModuleInstanceSetsParser:
                     mid_pat = mip.text
                     db.miset_insert(mis_id, None, mid_pat)
         else:
-            logger.debug(f"No ModuleInstanceSets file found")
+            logger.debug("No ModuleInstanceSets file found")
 
 
 class Workflows_parser:
@@ -287,7 +287,7 @@ class Workflows_parser:
             elif new_wfid:
                 # does the wf have a descriptor?
                 existing_cs = db.get_call_stack_from_wfid(new_wfid, logger)
-                (not_used, cs_desc, new_wffn, new_ps) = existing_cs if existing_cs else (None, None, new_wfid, None)
+                (_, cs_desc, new_wffn, new_ps) = existing_cs if existing_cs else (None, None, new_wfid, None)
 
                 # read wf properties and add/overwrite pps
                 new_ps = Workflows_parser.get_props(activity, wf_ps)
@@ -350,7 +350,7 @@ class Workflows_parser:
 class Endpoint_parsers:
     @staticmethod
     def parse_endpoint(db, config_root, type, logger):
-        for cf_filepath in config_root.glob(f"**/*.xml"):
+        for cf_filepath in config_root.glob("**/*.xml"):
             cf_root = ET.parse(cf_filepath).getroot()
             if cf_root.tag == r'{http://www.wldelft.nl/fews}' + type:
                 logger.info(cf_filepath)
@@ -398,7 +398,7 @@ class Modins_parser:
         if Helpers.find_tag(input, 'fews:variableId', ns):
             vid = Helpers.solve_props(Helpers.find_element(input, 'fews:variableId', ns), props)
             db.add_input(mic_id, ord_nr, trafo_id, trafo_description, config_file, variables[vid], logger)
-            logger.debug("input: {}".format(variables[vid]))
+            logger.debug(f"input: {variables[vid]}")
         else:
             tss_elem = input.find('fews:timeSeriesSet', ns)
             if tss_elem is None:
@@ -408,14 +408,14 @@ class Modins_parser:
             tss = TimeseriesSetParser.parse_tss(tss_elem, props, mic_id)
             tss_id = db.get_tss_id(tss, logger)
             db.add_input(mic_id, ord_nr, trafo_id, trafo_description, config_file, tss_id, logger)
-            logger.debug("input: {}".format(tss))
+            logger.debug(f"input: {tss}")
 
     @staticmethod
     def add_output(db, config_file, output, props, mic_id, ord_nr, trafo_id, trafo_description, variables, ns, logger):
         if Helpers.find_tag(output, 'fews:variableId', ns):
             vid = Helpers.solve_props(Helpers.find_element(output, 'fews:variableId', ns), props)
             db.add_output(mic_id, ord_nr, trafo_id, trafo_description, config_file, variables[vid], logger)
-            logger.debug("output: {}".format(variables[vid]))
+            logger.debug(f"output: {variables[vid]}")
         else:
             tss_elem = output.find('fews:timeSeriesSet', ns)
             if tss_elem is None:
@@ -425,7 +425,7 @@ class Modins_parser:
             tss = TimeseriesSetParser.parse_tss(tss_elem, props, mic_id)
             tss_id = db.get_tss_id(tss, logger)
             db.add_output(mic_id, ord_nr, trafo_id, trafo_description, config_file, tss_id, logger)
-            logger.debug("output: {}".format(tss))
+            logger.debug(f"output: {tss}")
 
     @staticmethod
     def parse_modins(db, config_root, logger):
@@ -473,9 +473,12 @@ class Modins_parser:
                     ord_nr = ord_nr + 1
                     # collect local input variables
                     local_vars = {}
-                    for element in ['fews:inputVariableDefinition', 'fews:limitVariable', \
-                                    'fews:nonEquidistantInputVariable', 'fews:equidistantInputVariable' \
-                                    'fews:timeReferenceInputVariable', 'fews:inputVariable']:
+                    for element in ['fews:inputVariableDefinition', 
+                                    'fews:limitVariable',
+                                    'fews:nonEquidistantInputVariable', 
+                                    'fews:equidistantInputVariable',
+                                    'fews:timeReferenceInputVariable', 
+                                    'fews:inputVariable']:
                         for input in Helpers.find_element_recursive(trafo, element, [], ns, logger):
                             vid = Helpers.solve_props(Helpers.find_element(input, 'fews:variableId', ns), props)
 
@@ -503,7 +506,7 @@ class Modins_parser:
 
                             # here we assume that in case a variable is defined in a trafo, it will also be used
                             db.add_input(mic_id, ord_nr, trafo_id, trafo_description, config_file, tss_id, logger)
-                            logger.debug("input: {}".format(tss))
+                            logger.debug(f"input: {tss}")
 
                     # collect outputs
                     for output in Helpers.find_element_recursive(trafo, 'fews:outputVariable', [], ns, logger):
@@ -514,7 +517,7 @@ class Modins_parser:
                     coefficients = set()
                     for coefficient in Helpers.find_element_recursive(trafo, 'fews:coefficient', [], ns, logger):
                         coefficients.add(coefficient.attrib['id'])
-                        logger.debug("coefficient: {}".format(coefficient.attrib['id']))
+                        logger.debug(f"coefficient: {coefficient.attrib['id']}")
                     # add coefficients from coefficientset files
                     cs = ""
                     for coefficientSet in Helpers.find_element_recursive(trafo, 'fews:coefficientSetId', [], ns, logger):
@@ -523,7 +526,7 @@ class Modins_parser:
                     for coefficientSetFile in Helpers.find_element_recursive(trafo, 'fews:coefficientSetFile', [], ns, logger):
                         cs_fn = coefficientSetFile.text
                     if cs and cs_fn:
-                        cs_id = "{}_{}".format(cs_fn, cs)
+                        cs_id = f"{cs_fn}_{cs}"
                         coefficients = coefficients.union(coefficientSets[cs_id])
 
                     # user simple
@@ -597,17 +600,17 @@ class Modins_parser:
             elif mi_root.tag in ignored_modules:
                 continue
             else:
-                logger.warn("Unrecognized module named: {}; with type: {}".format(modins_fn, mi_root.tag))
+                logger.warning(f"Unrecognized module named: {modins_fn}; with type: {mi_root.tag}")
 
 class CoefficientSet_parser:
     @staticmethod
     def parse(config_root, logger):
-        for cf_filepath in (config_root).glob(f"**/*.xml"):
+        for cf_filepath in (config_root).glob("**/*.xml"):
             cf_root = ET.parse(cf_filepath).getroot()
             if cf_root.tag == r'{http://www.wldelft.nl/fews}' + 'transformationCoefficientSets':
                 logger.debug(cf_filepath)
                 for ics in Helpers.find_element_recursive(cf_root, 'fews:coefficientSet', [], ns, logger):
-                    cs_id = "{}_{}".format(cf_filepath.stem, ics.attrib['id'])
+                    cs_id = f"{cf_filepath.stem}_{ics.attrib['id']}"
                     coefficients = set()
                     [coefficients.add(ic.attrib['id']) for ic in Helpers.find_element_recursive(ics, 'fews:coefficient', [], ns, logger)]
                     coefficientSets[cs_id] = coefficients
