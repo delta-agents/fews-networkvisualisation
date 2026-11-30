@@ -130,7 +130,7 @@ class ModuleInstanceDescriptorParser:
             ModuleInstanceDescriptorParser.parse_moduleinstances(db, mid_root, config_root, logger)
 
         except FileNotFoundError:
-            logger.warning(f"ModuleInstanceDescriptors.xml not found in {mid_path.parent}, checking subdirectories for ModuleInstanceDescriptors*.xml files")
+            logger.debug(f"ModuleInstanceDescriptors.xml not found in {mid_path.parent}, checking subdirectories for ModuleInstanceDescriptors*.xml files")
             for mid_filepath in config_root.glob("**/ModuleInstanceDescriptors*.xml"):
                 logger.debug(f"Parsing {mid_filepath}")
                 mid_root = ET.parse(mid_filepath).getroot()
@@ -417,7 +417,7 @@ class Modins_parser:
                     if f'${prop}$' in modins_fn:
                         modins_pre = modins_fn
                         modins_fn = modins_fn.replace(f'${prop}$', props[prop])
-                        logger.warning(f"Replacing property {prop} in modins_fn: {modins_pre} -> {modins_fn}")
+                        logger.debug(f"Replacing property {prop} in modins_fn: {modins_pre} -> {modins_fn}")
 
             mi_file_path = Modins_parser.get_path_of_modinsfile(config_root, modins_fn)
             config_file = (mi_file_path.as_posix()).replace(config_root.as_posix(), "")
