@@ -257,9 +257,27 @@ class Workflows_parser:
         if wf_root.find('fews:properties', ns):
             properties_changed = True
 
-        # TODO: not supported yet: <sequence>, <parallel>, <completed>
         # loop over activities: start recursion
-        for activity in wf_root.findall('fews:activity', ns):
+        Workflows_parser.walk_over_activities(db, config_root, wf_root, pcsid, pwfid, pwffn, ppsid, wf_ps, properties_changed, logger)
+
+    @staticmethod
+    def walk_over_activities(db, config_root, wf_root, pcsid, pwfid, pwffn, ppsid, wf_ps, properties_changed, logger):
+        for element in wf_root:
+            tag = element.tag.split('}')[-1]
+            if tag in ('sequence', 'parallel','completed','deleteTemporary'): 
+                # read sequence/parallel properties and add/overwrite wf_ps
+                container_ps = Workflows_parser.get_props(element, wf_ps)
+                if element.find('fews:properties', ns):
+                    properties_changed = True
+                properties_changed = Workflows_parser.walk_over_activities(db, config_root, element, pcsid, pwfid, pwffn, ppsid, container_ps, properties_changed, logger)
+                continue
+            elif tag != 'activity':
+                # <properties>, <completed>, <deleteTemporary>, ... do not call a module
+                logger.debug(f"Skipping <{tag}> in {pwffn}")
+                continue
+
+            # everything left must be an activity
+            activity = element
             predefinedActivity = Helpers.find_element(activity, 'fews:predefinedActivity', ns)
             new_wfid = Helpers.find_element(activity, 'fews:workflowId', ns)
 
@@ -282,36 +300,44 @@ class Workflows_parser:
                 new_cs = db.add_call_stack(new_wfid, cs_desc, new_wffn, pcsid, new_psid)
                 Workflows_parser.recurse_into_tasks(db, config_root, (new_cs, new_wfid, new_wffn, new_psid), logger)
             else:
-                # we reached the call to the module file
-                moduleInstanceId = Helpers.find_element(activity, 'fews:moduleInstanceId', ns)
-                moduleConfigFileName = Helpers.find_element(activity, 'fews:moduleConfigFileName', ns)
-                mic_desc = Helpers.find_element(activity, 'fews:description', ns)
+                properties_changed = Workflows_parser.add_task(db, activity, pcsid, pwffn, ppsid, wf_ps, properties_changed, logger)
+        return properties_changed
+    
+    @staticmethod
+    def add_task(db, activity, pcsid, pwffn, ppsid, wf_ps, properties_changed, logger):
+        # we reached the call to the module file
+        moduleInstanceId = Helpers.find_element(activity, 'fews:moduleInstanceId', ns)
+        moduleConfigFileName = Helpers.find_element(activity, 'fews:moduleConfigFileName', ns)
+        mic_desc = Helpers.find_element(activity, 'fews:description', ns)
 
-                # read wf properties and add/overwrite pps
-                new_ps = Workflows_parser.get_props(activity, wf_ps)
-                if activity.find('fews:properties', ns) or moduleConfigFileName:
-                    properties_changed = True
+        # read wf properties and add/overwrite pps
+        new_ps = Workflows_parser.get_props(activity, wf_ps)
+        if activity.find('fews:properties', ns) or moduleConfigFileName:
+            properties_changed = True
 
-                if moduleConfigFileName:
-                    new_ps.update({'MODULE_INSTANCE_ID': Helpers.solve_props(moduleInstanceId, new_ps)})
-                else:
-                    moduleConfigFileName = moduleInstanceId
+        if moduleConfigFileName:
+            new_ps.update({'MODULE_INSTANCE_ID': Helpers.solve_props(moduleInstanceId, new_ps)})
+        else:
+            moduleConfigFileName = moduleInstanceId
 
-                # in case the wf has properties: define a new properties set
-                new_psid = db.insert_props_set(new_ps, logger) if properties_changed else ppsid
+        # in case the wf has properties: define a new properties set
+        new_psid = db.insert_props_set(new_ps, logger) if properties_changed else ppsid
 
-                # add call stack and current properties set to the database
-                logger.debug ("{} called by {} with properties id {}-> {}".format(moduleConfigFileName, pwffn, new_psid, new_ps))
-                db.add_modins_calls(moduleConfigFileName, pcsid, new_psid, mic_desc)
-                new_ps = None
+        # add call stack and current properties set to the database
+        logger.debug (f"{moduleConfigFileName} called by {pwffn} with properties id {new_psid}->{new_ps}")
+        db.add_modins_calls(moduleConfigFileName, pcsid, new_psid, mic_desc)
+        new_ps = None
+        return properties_changed
 
     @staticmethod
     def get_props(root, props):
         new_props = copy.deepcopy(props)
-        try:
-            [new_props.update({prop.attrib["key"]: prop.attrib["value"]}) for prop in root.find('fews:properties', ns)]
-        except Exception as e:
-            pass
+        props_elem = root.find('fews:properties', ns)
+        if props_elem is not None:
+            for prop in props_elem:
+                # skip <description> and attribute-based properties (locationAttribute, ...) that have no static value
+                if 'key' in prop.attrib and 'value' in prop.attrib:
+                    new_props[prop.attrib["key"]] = prop.attrib["value"]
         return new_props
 
     @staticmethod
@@ -420,6 +446,8 @@ class Modins_parser:
                         logger.debug(f"Replacing property {prop} in modins_fn: {modins_pre} -> {modins_fn}")
 
             mi_file_path = Modins_parser.get_path_of_modinsfile(config_root, modins_fn)
+            if mi_file_path is None:
+                raise FileNotFoundError(f"Module config file '{modins_fn}.xml' not found in ModuleConfigFiles (modins call {mic_id}, props {props})")
             config_file = (mi_file_path.as_posix()).replace(config_root.as_posix(), "")
             mi_root = ET.parse(mi_file_path).getroot()
 
