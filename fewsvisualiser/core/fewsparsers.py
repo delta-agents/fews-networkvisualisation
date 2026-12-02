@@ -123,18 +123,10 @@ class TimeseriesSetParser:
 class ModuleInstanceDescriptorParser:
     @staticmethod
     def parse_moduleinstances_file(db, config_root, logger):
-        mid_path = config_root / "RegionConfigFiles/ModuleInstanceDescriptors.xml" 
-        logger.debug(f"Parsing {mid_path}")
-        try: 
-            mid_root = ET.parse(mid_path).getroot()
-            ModuleInstanceDescriptorParser.parse_moduleinstances(db, mid_root, config_root, logger)
-
-        except FileNotFoundError:
-            logger.debug(f"ModuleInstanceDescriptors.xml not found in {mid_path.parent}, checking subdirectories for ModuleInstanceDescriptors*.xml files")
-            for mid_filepath in config_root.glob("**/ModuleInstanceDescriptors*.xml"):
-                logger.debug(f"Parsing {mid_filepath}")
-                mid_root = ET.parse(mid_filepath).getroot()
-                ModuleInstanceDescriptorParser.parse_moduleinstances(db, mid_root,config_root, logger)
+        for mid_filepath in (config_root / "RegionConfigFiles/").glob("**/ModuleInstanceDescriptors*.xml"):
+            logger.debug(f"Parsing {mid_filepath}")
+            mid_root = ET.parse(mid_filepath).getroot()
+            ModuleInstanceDescriptorParser.parse_moduleinstances(db, mid_root,config_root, logger)
 
     @staticmethod
     def parse_moduleinstances(db, mid_root, config_root, logger):
@@ -197,16 +189,10 @@ class ModuleInstanceSetsParser:
 class Workflows_parser:
     @staticmethod
     def parse_workflow_descriptors(config_root, db, logger):
-        try:
-            root = ET.parse(config_root/"RegionConfigFiles/WorkflowDescriptors.xml").getroot()
+        for cf_filepath in (config_root/"RegionConfigFiles/").glob("**/WorkflowDescriptors*.xml"):
+            logger.info(f"Parsing {cf_filepath}")
+            root = ET.parse(cf_filepath).getroot()
             Workflows_parser.parse_workflowfiles(root, db, logger)
-            
-        except FileNotFoundError:
-            logger.info(f"WorkflowDescriptors.xml not found in {config_root}/RegionConfigFiles, checking subdirectories for WorkflowDescriptors*.xml files")
-            for cf_filepath in config_root.glob("**/WorkflowDescriptors*.xml"):
-                logger.info(f"Parsing {cf_filepath}")
-                root = ET.parse(cf_filepath).getroot()
-                Workflows_parser.parse_workflowfiles(root, db, logger)
 
 
     @staticmethod
